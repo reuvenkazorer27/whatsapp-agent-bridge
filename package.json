@@ -1,0 +1,25 @@
+{
+  "name": "whatsapp-agent-bridge",
+  "version": "0.1.0",
+  "description": "Use a WhatsApp AI agent as an LLM: Anthropic/OpenAI-compatible API (streaming, history, tools, images) over a single locked WhatsApp chat, usable from Claude Code, SDKs and MCP.",
+  "private": true,
+  "main": "supervise.js",
+  "scripts": {
+    "start": "node supervise.js",
+    "test": "node test-api.js && node test-sdk.mjs && node test-tools.mjs && node test-extras.mjs",
+    "mock": "node mock-server.mjs 8790"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "mime": "^3.0.0",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.34.8"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "openai": "^7.65.0"
+  },
+  "license": "MIT"
+}

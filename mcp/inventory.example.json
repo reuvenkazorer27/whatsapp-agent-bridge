@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "inventory": {
+      "command": "node",
+      "args": ["mcp/inventory-server.mjs"],
+      "env": { "MCP_LOG": "mcp/calls.jsonl" }
+    }
+  }
+}

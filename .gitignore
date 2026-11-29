@@ -1,0 +1,24 @@
+# dependencies
+node_modules/
+
+# secrets and sessions: never commit
+.api-key
+.env
+.wwebjs_auth/
+.wwebjs_cache/
+.claude-wa-config/
+.conversation-state.json
+
+# private conversation data
+inbox/
+outbox/
+agent-log.jsonl
+generated-*
+
+# local test output
+mock-requests.jsonl
+mock-sent.jsonl
+mock-out.txt
+mcp/calls.jsonl
+mcp/*.local.json
+*.log
