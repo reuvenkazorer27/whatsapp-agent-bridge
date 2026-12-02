@@ -77,7 +77,9 @@ async function record(msg, source) {
             const media = await msg.downloadMedia();
             if (media) {
                 const ext = (media.mimetype.split('/')[1] || 'bin').split(';')[0];
-                const name = `${entry.time.replace(/[:.]/g, '-')}_${safeName(media.filename || msg.type)}${media.filename ? '' : '.' + ext}`;
+                // the message id makes the name unique: several images can arrive in the same second
+                const uid = id.split('_').pop().slice(-8);
+                const name = `${entry.time.replace(/[:.]/g, '-')}_${uid}_${safeName(media.filename || msg.type)}${media.filename ? '' : '.' + ext}`;
                 const file = path.join(INBOX, name);
                 fs.writeFileSync(file, Buffer.from(media.data, 'base64'));
                 entry.file = file;
@@ -96,9 +98,35 @@ async function record(msg, source) {
     }
 }
 
-client.on('qr', (qr) => qrcode.generate(qr, { small: true }));
+// A new scan is needed (first run, or WhatsApp ended the session): print the QR, and also save a screenshot
+// of WhatsApp Web's own QR as qr.png and open it once, because a terminal is often too small for the code.
+const QR_FILE = path.join(__dirname, 'qr.png');
+let needsScan = false;
+let qrOpened = false;
+client.on('qr', async (qr) => {
+    needsScan = true;
+    qrcode.generate(qr, { small: true });
+    try {
+        const page = client.pupPage;
+        const canvas = page && (await page.$('canvas'));
+        if (canvas) {
+            const box = await canvas.boundingBox();
+            await page.screenshot({ path: QR_FILE, clip: { x: box.x - 24, y: box.y - 24, width: box.width + 48, height: box.height + 48 } });
+            console.log(`\x07WhatsApp needs a new scan: ${QR_FILE}  (WhatsApp > Settings > Linked devices > Link a device)`);
+            if (!qrOpened && process.env.WA_OPEN_QR !== '0' && process.platform === 'win32') {
+                qrOpened = true;
+                require('child_process').spawn('cmd', ['/c', 'start', '', QR_FILE], { detached: true, stdio: 'ignore' }).unref();
+            }
+        }
+    } catch (e) {
+        console.log('Could not save the QR image:', e.message);
+    }
+});
 
 client.on('ready', async () => {
+    needsScan = false;
+    qrOpened = false;
+    fs.rmSync(QR_FILE, { force: true });
     await client.sendPresenceUnavailable();
     const numberId = await client.getNumberId(TARGET_PHONE);
     if (!numberId) throw new Error('The number is not on WhatsApp');
@@ -134,33 +162,36 @@ client.on('ready', async () => {
     await catchUp('catch-up');
     setInterval(() => catchUp('live'), 30000);
     setInterval(drainOutbox, 2000);
-
-    if (!apiStarted && process.env.WA_API !== '0') {
-        apiStarted = true;
-        startApi({
-            port: +(process.env.WA_API_PORT || 8787),
-            apiKey: API_KEY,
-            send: (text) => guardedSend(targetChatId, text, { sendSeen: false }),
-            sendMedia: (f, caption) =>
-                guardedSend(targetChatId, new MessageMedia(f.mimetype, f.data, f.filename), {
-                    caption: caption || undefined,
-                    sendSeen: false,
-                    sendMediaAsDocument: !/^image\//.test(f.mimetype),
-                }),
-            replies,
-            stateFile: path.join(__dirname, '.conversation-state.json'),
-            isReady: async () => {
-                if (!targetChatId) return false;
-                try {
-                    return (await Promise.race([client.getState(), new Promise((r) => setTimeout(() => r('TIMEOUT'), 5000))])) === 'CONNECTED';
-                } catch {
-                    return false;
-                }
-            },
-        });
-        console.log(`API key is in ${KEY_FILE}`);
-    }
 });
+
+// The API starts right away, before WhatsApp is connected: the /fallback proxy passes requests through to
+// Anthropic without needing WhatsApp at all, and Instinct requests wait for WhatsApp (re)connection.
+if (!apiStarted && process.env.WA_API !== '0') {
+    apiStarted = true;
+    startApi({
+        port: +(process.env.WA_API_PORT || 8787),
+        apiKey: API_KEY,
+        send: (text) => guardedSend(targetChatId, text, { sendSeen: false }),
+        sendMedia: (f, caption) =>
+            guardedSend(targetChatId, new MessageMedia(f.mimetype, f.data, f.filename), {
+                caption: caption || undefined,
+                sendSeen: false,
+                sendMediaAsDocument: !/^image\//.test(f.mimetype),
+            }),
+        replies,
+        stateFile: path.join(__dirname, '.conversation-state.json'),
+        isReady: async () => {
+            if (!targetChatId) return false;
+            try {
+                return (await Promise.race([client.getState(), new Promise((r) => setTimeout(() => r('TIMEOUT'), 5000))])) === 'CONNECTED';
+            } catch {
+                return false;
+            }
+        },
+        needsScan: () => needsScan,
+    });
+    console.log(`API key is in ${KEY_FILE}`);
+}
 
 client.on('message', async (msg) => {
     if (!allowed.has(msg.from) || msg.author) return; // anyone other than the target is ignored

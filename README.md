@@ -191,6 +191,64 @@ MCP tools are passed to the agent directly (tool search is turned off), because 
 
 ---
 
+## 💸 Save Claude tokens and keep working past the limit
+
+Two ways to use Instinct next to your normal Claude Code, on your own account. Both start with one launcher, run from your project folder:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File <path>\claude-auto.ps1
+```
+
+### 1. Offload token-heavy work while Claude still works
+
+The launcher adds an **`instinct` MCP server** ([`mcp/instinct-server.mjs`](mcp/instinct-server.mjs)). Claude calls it like any tool, Instinct does the reading and writing for free, and **only a short summary comes back into Claude's context**. The full result is saved under `instinct-reports/`, so Claude opens it only when it needs a detail.
+
+| Tool | What Instinct does | What comes back to Claude |
+|---|---|---|
+| `web_research` | searches and reads the web (`depth: quick \| deep`) | an answer of ~180 words with sources |
+| `reverse_engineer_site` | a full teardown of a public page: structure, design tokens, motion, stack, rebuild prompt | a summary, plus the PDF / document path |
+| `summarize_file` | reads a long PDF, Word, Excel or text file (only from the allowed folder) | the key points |
+| `delegate_task` | bulk text, drafts, test data | a summary, plus the full output file |
+
+Copy [`skills/instinct-offload`](skills/instinct-offload) into `~/.claude/skills/` so Claude knows when to delegate, and when not to (anything confidential).
+
+### 2. Switch to Instinct when the Claude limit is reached
+
+The launcher routes Claude Code through the bridge's **`/fallback` proxy**. Requests go to Anthropic untouched (your own login or key); the bridge only steps in when Anthropic says the quota is used up.
+
+| You want | Run |
+|---|---|
+| **Automatic:** Instinct answers by itself when the limit is reached, until the reset time Anthropic gave, then back to Claude | `claude-auto.ps1` |
+| **Ask first:** Claude Code shows its own limit menu; press <kbd>Esc</kbd>, then **Switch to Instinct** above the prompt, or type `/instinct` | `claude-auto.ps1 -Ask` |
+| **Claude Code already closed:** reopen the same conversation on Instinct, now | `claude-auto.ps1 -Instinct -Continue` |
+
+- Claude Code's own limit menu cannot be extended by plugins, so the switch is a row above the prompt and an `/instinct` command, from the [`instinct-switch`](mod/instinct-switch) mod the launcher loads. `/instinct off` goes back to Claude.
+- If Claude Code closes after the limit was reached, the launcher asks **"Continue this conversation with Instinct?"** and reopens it with `--continue`.
+- **Session started with plain `claude`?** Add the [`limit-hook`](hooks/limit-hook.ps1) to `~/.claude/settings.json` (below). When any session stops at the limit, a new window asks whether to continue that conversation on Instinct, and on **y** reopens a copy of it there. Normal Claude work never goes through the bridge; if the bridge is down, the hook does nothing.
+- A short `429` (throttling for seconds) is passed through for Claude Code to retry; only a used-up quota or credit balance switches.
+- **WhatsApp down or waiting for a new QR scan?** Normal Claude requests are not affected: the proxy does not need WhatsApp. Requests for Instinct **wait up to 10 minutes** for you to scan (`qr.png` opens by itself) and then continue; after that they return `529`, which Claude Code retries.
+- A manual switch (button, `/instinct`, or **y** in the hook's window) is bridge-wide: until it ends, **every** session started with the launcher goes to Instinct, `-Ask` ones too. `/instinct off` ends it.
+- The switch is remembered across bot restarts. Status: `http://127.0.0.1:8787/fallback-status`.
+
+```json
+"hooks": {
+  "StopFailure": [{
+    "matcher": "rate_limit|billing_error",
+    "hooks": [{
+      "type": "command",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "<path>\\hooks\\limit-hook.ps1"],
+      "timeout": 15
+    }]
+  }]
+}
+```
+
+> [!WARNING]
+> While on Instinct, **everything Claude Code sends goes to Instinct's operator**: the whole conversation, your `CLAUDE.md` and memory, and the files it reads. Use `-Ask` if you want to decide each time, and don't use either mode on confidential projects.
+
+---
+
 ## 🧩 Use it from code
 
 <details>
@@ -381,7 +439,10 @@ test-guard.js       check the send guard against the real account
 mock-server.mjs     the API with a simulated agent, nothing goes to WhatsApp
 agent.mjs           small local agent with per-change approvals
 claude-wa.ps1       runs Claude Code with the WhatsApp agent as its model
-mcp/                test MCP server and config example
+claude-auto.ps1     your normal Claude Code with Instinct as offload + fallback
+mod/instinct-switch the Switch to Instinct button and /instinct command
+skills/             instinct-offload: when Claude should delegate to Instinct
+mcp/                instinct-server.mjs (offload tools), a test MCP server, config example
 examples/           SDK, streaming and image-generation examples
 ```
 

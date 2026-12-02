@@ -1,0 +1,6 @@
+{
+  "name": "instinct-switch",
+  "version": "0.1.0",
+  "description": "A Switch to Instinct button above the prompt when the Claude limit is reached, and an /instinct command",
+  "types": "./types/index.d.ts"
+}

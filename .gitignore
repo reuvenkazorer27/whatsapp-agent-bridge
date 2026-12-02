@@ -22,3 +22,7 @@ mock-out.txt
 mcp/calls.jsonl
 mcp/*.local.json
 *.log
+qr.png
+.conversation-state.json.fallback
+instinct-reports/
+mod/*/.claude-plugin/types/
